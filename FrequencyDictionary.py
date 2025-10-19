@@ -6,6 +6,10 @@ from typing import Dict, List
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, scrolledtext
 import threading
+#from pyuca import Collator
+import locale
+
+locale.setlocale(locale.LC_ALL, 'ru_RU.UTF-8')
 
 import nltk
 try:
@@ -171,7 +175,7 @@ class FrequencyDictionaryApp:
             pattern = r'[а-яА-ЯёЁ]+(?:-[а-яА-ЯёЁ]+)*'
         elif language == 'english':
             pattern = r"[a-zA-Z]+(?:[-'][a-zA-Z]+)*"
-        else:  # spanish
+        else:
             pattern = r'[a-záéíóúñüA-ZÁÉÍÓÚÑÜ]+(?:-[a-záéíóúñüA-ZÁÉÍÓÚÑÜ]+)*'
 
         for text in texts:
@@ -293,11 +297,11 @@ class FrequencyDictionaryApp:
         elif sort_type == "freq_asc":
             sorted_items = sorted(filtered_dict.items(), key=lambda x: x[1])
         elif sort_type == "alpha_asc":
-            sorted_items = sorted(filtered_dict.items(), key=lambda x: x[0])
-        else:  # alpha_desc
-            sorted_items = sorted(filtered_dict.items(), key=lambda x: x[0], reverse=True)
+            sorted_items = sorted(filtered_dict.items(), key=lambda dict_item: locale.strxfrm(dict_item[0]))
+        else:
+            sorted_items = sorted(filtered_dict.items(), key=lambda dict_item: locale.strxfrm(dict_item[0]), reverse=True)
 
-        for word, freq in sorted_items[:1000]:  # Показываем первые 1000
+        for word, freq in sorted_items[:1000]:
             self.tree.insert('', 'end', values=(word, freq))
 
         total_words = sum(dictionary.values())
@@ -311,9 +315,17 @@ class FrequencyDictionaryApp:
         self.update_display()
 
     def add_word(self):
+        if self.current_language == 'russian':
+            pattern = r'[а-яА-ЯёЁ]+(?:-[а-яА-ЯёЁ]+)*'
+        elif self.current_language == 'english':
+            pattern = r"[a-zA-Z]+(?:[-'][a-zA-Z]+)*"
+        else:
+            pattern = r'[a-záéíóúñüA-ZÁÉÍÓÚÑÜ]+(?:-[a-záéíóúñüA-ZÁÉÍÓÚÑÜ]+)*'
         word = self.new_word_var.get().strip().lower()
+        if not (re.match(pattern, word)):
+            word = None
         if not word:
-            messagebox.showwarning("Предупреждение", "Введите слово")
+            messagebox.showwarning("Предупреждение", "Введите правильное слово")
             return
 
         if not self.current_language:
@@ -335,8 +347,17 @@ class FrequencyDictionaryApp:
         old_word = self.old_word_var.get().strip().lower()
         new_word = self.corrected_word_var.get().strip().lower()
 
+        if self.current_language == 'russian':
+            pattern = r'[а-яА-ЯёЁ]+(?:-[а-яА-ЯёЁ]+)*'
+        elif self.current_language == 'english':
+            pattern = r"[a-zA-Z]+(?:[-'][a-zA-Z]+)*"
+        else:
+            pattern = r'[a-záéíóúñüA-ZÁÉÍÓÚÑÜ]+(?:-[a-záéíóúñüA-ZÁÉÍÓÚÑÜ]+)*'
+        if not (re.match(pattern, new_word)):
+            new_word = None
+
         if not old_word or not new_word:
-            messagebox.showwarning("Предупреждение", "Заполните оба поля")
+            messagebox.showwarning("Предупреждение", "Правильно заполните оба поля")
             return
 
         if not self.current_language or self.current_language not in self.dictionaries:
@@ -382,11 +403,8 @@ class FrequencyDictionaryApp:
             messagebox.showwarning("Предупреждение", "Введите текст для обработки")
             return
 
-        tokens = nltk.word_tokenize(text.lower())
-
-        words = [token for token in tokens if token.isalpha()]
-
-        word_freq = Counter(words)
+        word_freq = self.process_texts([text], self.current_language)
+        word_counter = Counter(word_freq)
 
         result_window = tk.Toplevel(self.root)
         result_window.title("Результаты обработки текста")
@@ -395,27 +413,29 @@ class FrequencyDictionaryApp:
         result_text = scrolledtext.ScrolledText(result_window, height=20, width=60)
         result_text.pack(padx=10, pady=10)
 
-        result_text.insert(tk.END, "NLTK - Анализ текста\n")
-        result_text.insert(tk.END, "=" * 50 + "\n\n")
-        result_text.insert(tk.END, f"Всего токенов: {len(tokens)}\n")
-        result_text.insert(tk.END, f"Уникальных слов: {len(word_freq)}\n\n")
-        result_text.insert(tk.END, "Топ-20 частых слов:\n")
-        result_text.insert(tk.END, "-" * 30 + "\n")
+        if len(list(word_counter.elements())) != 0:
+            result_text.insert(tk.END, "NLTK - Анализ текста\n")
+            result_text.insert(tk.END, "=" * 50 + "\n\n")
+            result_text.insert(tk.END, f"Уникальных слов: {len(word_freq)}\n\n")
+            result_text.insert(tk.END, "Топ-20 частых слов:\n")
+            result_text.insert(tk.END, "-" * 30 + "\n")
 
-        for word, freq in word_freq.most_common(20):
-            result_text.insert(tk.END, f"{word}: {freq}\n")
+            for word, freq in word_counter.most_common(20):
+                result_text.insert(tk.END, f"{word}: {freq}\n")
 
-        if self.current_language and messagebox.askyesno("Добавить в словарь",
-                                                         "Добавить эти слова в текущий словарь?"):
-            if self.current_language not in self.dictionaries:
-                self.dictionaries[self.current_language] = {}
+            if self.current_language and messagebox.askyesno("Добавить в словарь",
+                                                             "Добавить эти слова в текущий словарь?"):
+                if self.current_language not in self.dictionaries:
+                    self.dictionaries[self.current_language] = {}
 
-            for word, freq in word_freq.items():
-                self.dictionaries[self.current_language][word] = \
-                    self.dictionaries[self.current_language].get(word, 0) + freq
+                for word, freq in word_freq.items():
+                    self.dictionaries[self.current_language][word] = \
+                        self.dictionaries[self.current_language].get(word, 0) + freq
 
-            self.update_display()
-            messagebox.showinfo("Успех", "Слова добавлены в словарь")
+                self.update_display()
+                messagebox.showinfo("Успех", "Слова добавлены в словарь")
+        else:
+            result_text.insert(tk.END, "NLTK - Анализ текста не выявил релевантных токенов\n")
 
     def run(self):
         self.root.mainloop()
